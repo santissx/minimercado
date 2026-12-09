@@ -4,8 +4,6 @@
 
 @section('ladoizq')
 
-
-{{-- BLOQUE NUEVO: MUESTRA LOS ERRORES DE VALIDACIÓN (COMO EL CÓDIGO DUPLICADO) --}}
     @if ($errors->any())
         <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
             <div class="d-flex align-items-center gap-2">
@@ -20,7 +18,6 @@
         </div>
     @endif
 
-    {{-- BLOQUE NUEVO: MUESTRA LOS MENSAJES EXITOSOS --}}
     @if (session('success'))
         <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
             <div class="d-flex align-items-center gap-2">
@@ -33,22 +30,50 @@
 
 <div class="row h-100">
     <div class="col-lg-8 d-flex flex-column">
-        {{-- FORMULARIO DE BÚSQUEDA CON BOTÓN DE AGREGAR AL LADO --}}
+        {{-- FORMULARIO DE BÚSQUEDA + FILTRO DE UBICACIÓN + BOTÓN AGREGAR --}}
         <form id="formBusquedaProductos" action="{{ route('views.lista') }}" method="GET" class="row g-2 mb-3">
-            <div class="col-12 col-md-6">
+            @foreach(($ubicacionesSeleccionadas ?? []) as $ubSel)
+                <input type="hidden" name="ubicaciones[]" value="{{ $ubSel }}">
+            @endforeach
+            @if(!empty($sort))
+                <input type="hidden" name="sort" value="{{ $sort }}">
+            @endif
+
+            <div class="col-12 col-md-5">
                 <input type="search" id="inputSearchProductos" name="search" class="form-control" placeholder="Busque su producto" value="{{ $search }}">
             </div>
-            <div class="col-6 col-md-3">
+            <div class="col-4 col-md-2">
                 <button type="submit" class="btn btn-primary w-100">Buscar</button>
             </div>
+            <div class="col-4 col-md-2">
+                <button type="button" class="btn btn-secondary w-100" data-bs-toggle="modal" data-bs-target="#filtrosUbicacionModal">
+                    <i class="fas fa-filter me-1"></i> Ubicación
+                </button>
+            </div>
             @if(Auth::check() && Auth::user()->rol === 'administrador')
-                <div class="col-6 col-md-3">
+                <div class="col-4 col-md-3">
                     <button type="button" class="btn btn-success w-100" data-bs-toggle="modal" data-bs-target="#agregarModal">
                         <i class="fas fa-plus me-1"></i> Agregar
                     </button>
                 </div>
             @endif
         </form>
+
+        @if(!empty($ubicacionesSeleccionadas ?? []))
+            <div class="mb-2 d-flex flex-wrap align-items-center gap-2">
+                <small class="text-white-50">Filtros activos:</small>
+                @foreach($ubicacionesSeleccionadas as $ubSel)
+                    @php
+                        $partesUb = explode('-', $ubSel, 2);
+                        $labelUb = count($partesUb) === 2 ? 'pasillo' . $partesUb[0] . '-posicion' . $partesUb[1] : $ubSel;
+                    @endphp
+                    <span class="badge bg-info text-dark">{{ $labelUb }}</span>
+                @endforeach
+                <a href="{{ route('views.lista', ['search' => $search, 'sort' => $sort]) }}" class="btn btn-sm btn-outline-light py-0 px-2">
+                    Quitar filtros ubicación
+                </a>
+            </div>
+        @endif
 
         @if($productos->isEmpty())
             <div class="alert alert-info" role="alert">
@@ -76,12 +101,13 @@
                                             $nextSort = $sort === 'stock_asc' ? 'stock_desc' : 'stock_asc';
                                             $sortIcon = $sort === 'stock_asc' ? '▲' : ($sort === 'stock_desc' ? '▼' : '');
                                         @endphp
-                                        <a href="{{ route('views.lista', ['search' => $search, 'sort' => $nextSort]) }}" style="color: inherit; text-decoration: none;">
+                                        <a href="{{ route('views.lista', ['search' => $search, 'sort' => $nextSort, 'ubicaciones' => $ubicacionesSeleccionadas ?? []]) }}" style="color: inherit; text-decoration: none;">
                                             Stock {{ $sortIcon }}
                                         </a>
                                     </th>
                                     <th>Proveedor</th>
                                     <th>Categoria</th>
+                                    <th>Ubicación</th>
                                     <th>Estado</th>
                                     @if(Auth::user()->rol === 'administrador')
                                         <th style="text-align: center">acciones</th>
@@ -102,6 +128,13 @@
                                     <td>{{ $producto->stock }}</td>
                                     <td>{{ $producto->id_proveedor }} - {{ $producto->nombre_proveedor }}</td>
                                     <td>{{ $producto->id_categoria }} - {{ $producto->categoria }}</td>
+                                    <td class="text-nowrap">
+                                        @if(!empty($producto->id_estanteria) && !empty($producto->posicion_estanteria))
+                                            {{ $producto->estanteria_identificador }} - {{ $producto->estanteria_pasillo }} - {{ $producto->posicion_estanteria }}
+                                        @else
+                                            <span class="text-white-50">Sin ubicar</span>
+                                        @endif
+                                    </td>
                                     <td>{{ $producto->estado }}</td>
                                     
                                     @if(Auth::user()->rol === 'administrador')
@@ -119,10 +152,12 @@
                                                     data-stock="{{ $producto->stock }}"
                                                     data-id_proveedor="{{ $producto->id_proveedor }}"
                                                     data-id_categoria="{{ $producto->id_categoria }}"
+                                                    data-id_estanteria="{{ $producto->id_estanteria }}"
+                                                    data-posicion_estanteria="{{ $producto->posicion_estanteria }}"
                                                     data-estado="{{ $producto->estado }}">
                                                 Modificar
                                             </button>
-                                            <form class="m-0 d-flex" action="{{ route('lista.borrar', ['id_producto' => $producto->id_producto, 'search' => $search, 'sort' => $sort]) }}" method="POST">
+                                            <form class="m-0 d-flex" action="{{ route('lista.borrar', ['id_producto' => $producto->id_producto, 'search' => $search, 'sort' => $sort, 'ubicaciones' => $ubicacionesSeleccionadas ?? []]) }}" method="POST">
                                                 @csrf
                                                 @method('DELETE')
                                                 <button type="submit" class="btn btn-danger">Eliminar</button>
@@ -163,10 +198,63 @@
 </div>
 @endsection
 
+{{-- MODAL DE FILTROS POR COMBINACIÓN PASILLO - POSICIÓN --}}
+<div class="modal fade" id="filtrosUbicacionModal" tabindex="-1" aria-labelledby="filtrosUbicacionModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark text-white border border-secondary">
+            <form action="{{ route('views.lista') }}" method="GET">
+                <div class="modal-header border-secondary">
+                    <h5 class="modal-title" id="filtrosUbicacionModalLabel">
+                        <i class="fas fa-filter me-2"></i>Filtrar por Ubicación
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="search" value="{{ $search }}">
+                    <input type="hidden" name="sort" value="{{ $sort }}">
+
+                    <p class="small text-white-50 mb-2">Seleccioná una o más combinaciones de pasillo y posición:</p>
+                    <div class="border border-secondary rounded p-2" style="max-height: 260px; overflow-y: auto;">
+                        @forelse($ubicacionesDisponibles ?? [] as $ub)
+                            @php
+                                $valorUb = $ub->pasillo . '-' . $ub->posicion_estanteria;
+                                $textoUb = 'pasillo' . $ub->pasillo . '-posicion' . $ub->posicion_estanteria;
+                                $idCheck = 'check_ub_' . md5($valorUb);
+                            @endphp
+                            <div class="form-check mb-1">
+                                <input class="form-check-input"
+                                    type="checkbox"
+                                    name="ubicaciones[]"
+                                    value="{{ $valorUb }}"
+                                    id="{{ $idCheck }}"
+                                    {{ in_array($valorUb, $ubicacionesSeleccionadas ?? []) ? 'checked' : '' }}>
+                                <label class="form-check-label" for="{{ $idCheck }}">
+                                    {{ $textoUb }} <span class="text-white-50 small">(Est. {{ $ub->identificador }})</span>
+                                </label>
+                            </div>
+                        @empty
+                            <div class="text-white-50 small">No hay productos con posición asignada.</div>
+                        @endforelse
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary">
+                    <a href="{{ route('views.lista', ['search' => $search, 'sort' => $sort]) }}" class="btn btn-secondary">
+                        Limpiar
+                    </a>
+                    <button type="submit" class="btn btn-primary">
+                        Aplicar filtro
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{{-- MODAL AGREGAR PRODUCTO --}}
 <div class="modal fade" id="agregarModal" tabindex="-1" aria-labelledby="veragregarLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content bg-dark text-white">
-            <form action="{{route ('lista.agregar')}}" method="POST">
+            <form action="{{ route('lista.agregar') }}" method="POST">
                 @csrf 
                 <div class="modal-header">
                     <h5 class="modal-title" id="verlistaLabel">Agregar Producto</h5>
@@ -230,6 +318,23 @@
                         </select>
                     </div>
                     <div class="mb-3">
+                        <label for="agregar_id_estanteria" class="form-label">Estantería (ubicación)</label>
+                        <select class="form-select" id="agregar_id_estanteria" name="id_estanteria" onchange="cargarPosiciones('agregar_id_estanteria', 'agregar_posicion_estanteria')">
+                            <option value="">Sin ubicación</option>
+                            @foreach($estanterias ?? [] as $estanteria)
+                                <option value="{{ $estanteria->id_estanteria }}" data-posiciones="{{ $estanteria->posiciones }}">
+                                    {{ $estanteria->identificador }} - {{ $estanteria->pasillo }} (1 a {{ $estanteria->posiciones }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="agregar_posicion_estanteria" class="form-label">Posición</label>
+                        <select class="form-select bg-secondary text-white border-secondary" id="agregar_posicion_estanteria" name="posicion_estanteria" disabled>
+                            <option value="">Seleccione una estantería</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
                         <label for="stock" class="form-label">Stock</label>
                         <input type="number" class="form-control" id="stock" name="stock" min="0" required>
                     </div>
@@ -243,10 +348,11 @@
     </div>
 </div>
 
+{{-- MODAL MODIFICAR PRODUCTO --}}
 <div class="modal fade" id="vermodificarproducModal" tabindex="-1" aria-labelledby="vermodificarproducLabel" aria-hidden="true">
     <div class="modal-dialog modal-lg">
         <div class="modal-content bg-dark text-white">
-            <form action="{{ route('lista.modificar', ['search' => $search, 'sort' => $sort]) }}" method="POST">
+            <form action="{{ route('lista.modificar', ['search' => $search, 'sort' => $sort, 'ubicaciones' => $ubicacionesSeleccionadas ?? []]) }}" method="POST">
                 @csrf 
                 <input type="hidden" name="id_producto" id="id_producto">
                 <div class="modal-header">
@@ -312,6 +418,23 @@
                                     {{ $categoria->id_categoria }} - {{ $categoria->categoria }}
                                 </option>
                             @endforeach
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="mod_id_estanteria" class="form-label">Estantería (ubicación)</label>
+                        <select class="form-select" id="mod_id_estanteria" name="id_estanteria" onchange="cargarPosiciones('mod_id_estanteria', 'mod_posicion_estanteria')">
+                            <option value="">Sin ubicación</option>
+                            @foreach($estanterias ?? [] as $estanteria)
+                                <option value="{{ $estanteria->id_estanteria }}" data-posiciones="{{ $estanteria->posiciones }}">
+                                    {{ $estanteria->identificador }} - {{ $estanteria->pasillo }} (1 a {{ $estanteria->posiciones }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label for="mod_posicion_estanteria" class="form-label">Posición</label>
+                        <select class="form-select bg-secondary text-white border-secondary" id="mod_posicion_estanteria" name="posicion_estanteria" disabled>
+                            <option value="">Seleccione una estantería</option>
                         </select>
                     </div>
                     <div class="mb-3">
@@ -414,6 +537,8 @@
             const stock = button.getAttribute('data-stock');
             const id_proveedor = button.getAttribute('data-id_proveedor');
             const id_categoria = button.getAttribute('data-id_categoria');
+            const id_estanteria = button.getAttribute('data-id_estanteria') || '';
+            const posicion_estanteria = button.getAttribute('data-posicion_estanteria') || '';
             const estado = button.getAttribute('data-estado');
     
             vermodificarproducModal.querySelector('#id_producto').value = id_producto;
@@ -429,6 +554,12 @@
             vermodificarproducModal.querySelector('#id_categoria').value = id_categoria;
             vermodificarproducModal.querySelector('#estado').value = estado;
 
+            const selectEstMod = vermodificarproducModal.querySelector('#mod_id_estanteria');
+            if (selectEstMod) {
+                selectEstMod.value = id_estanteria;
+                cargarPosiciones('mod_id_estanteria', 'mod_posicion_estanteria', posicion_estanteria);
+            }
+
             document.getElementById('mod_ganancia_pct').value = '';
             document.getElementById('mod_sugerido_container').style.display = 'none';
         });
@@ -441,6 +572,34 @@
             }
         });
     });
+
+    function cargarPosiciones(selectEstId, selectPosId, posicionSeleccionada = '') {
+        const selectEst = document.getElementById(selectEstId);
+        const selectPos = document.getElementById(selectPosId);
+        if (!selectEst || !selectPos) return;
+
+        const opcionElegida = selectEst.options[selectEst.selectedIndex];
+        const maxPos = opcionElegida ? parseInt(opcionElegida.getAttribute('data-posiciones'), 10) : 0;
+
+        selectPos.innerHTML = '';
+
+        if (!selectEst.value || isNaN(maxPos) || maxPos < 1) {
+            selectPos.disabled = true;
+            selectPos.innerHTML = '<option value="">Seleccione una estantería</option>';
+            return;
+        }
+
+        selectPos.disabled = false;
+        for (let i = 1; i <= maxPos; i++) {
+            const opt = document.createElement('option');
+            opt.value = i;
+            opt.textContent = `Posición ${i}`;
+            if (String(posicionSeleccionada) === String(i)) {
+                opt.selected = true;
+            }
+            selectPos.appendChild(opt);
+        }
+    }
 
     // --- FUNCIONES PARA EL MODAL "AGREGAR" ---
     function calcularPrecioSugerido() {

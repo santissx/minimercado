@@ -72,6 +72,7 @@
                                 <tr>
                                     <th>Código del producto</th>
                                     <th>Nombre del producto</th>
+                                    <th>Ubicación</th>
                                     <th>Cantidad</th>
                                     <th>Precio Unitario</th>
                                     <th>Precio Total</th>
@@ -118,7 +119,7 @@
                                 </div>
                                 <div class="row">
                                     <div class="col-12">
-                                        <textarea name="observaciones" id="observaciones" placeholder="Observaciones internas de la venta (Opcional)" rows="2" class="form-control bg-dark text-white border-secondary"></textarea>
+                                        <textarea name="observaciones" id="observaciones" maxlength="3000" placeholder="Observaciones internas de la venta (Opcional)" rows="2" class="form-control bg-dark text-white border-secondary"></textarea>
                                     </div>
                                 </div>
                             </div>
@@ -154,8 +155,8 @@
                                     class="form-control"
                                     placeholder="Ingrese el monto recibido"
                                     min="0"
-                                step="0.01"
-                                oninput="calcularVuelto()"
+                                    step="0.01"
+                                    oninput="calcularVuelto()"
                                 >
                             </div>
 
@@ -205,6 +206,7 @@
                                 <th>Nombre</th>
                                 <th>Precio</th>
                                 <th>Stock</th>
+                                <th>Ubicaciones</th>
                                 <th>Acciones</th>
                             </tr>
                         </thead>
@@ -318,6 +320,15 @@
         return texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     }
 
+    function formatearUbicacionVenta(producto) {
+        if (producto && (producto.esteria_identificador || producto.esteria_pasillo || producto.estanteria_identificador || producto.estanteria_pasillo)) {
+            const est = producto.esteria_identificador || producto.estanteria_identificador || '-';
+            const pas = producto.esteria_pasillo || producto.estanteria_pasillo || '-';
+            return `${est} - ${pas}`;
+        }
+        return '-';
+    }
+
     // ==========================================
     // 1. BÚSQUEDA Y AGREGADO DE PRODUCTOS INDIVIDUALES (NORMAL)
     // ==========================================
@@ -332,12 +343,14 @@
                     resultados.innerHTML = '';
 
                     data.forEach(producto => {
+                        const ubicacionTexto = formatearUbicacionVenta(producto);
                         const fila = document.createElement('tr');
                         fila.innerHTML = `
                             <td>${producto.codigo_barra || '-'}</td>
                             <td>${producto.nombre}</td>
                             <td>$${parseFloat(producto.precio_venta).toFixed(2)}</td>
                             <td>${producto.stock}</td>
+                            <td>${ubicacionTexto}</td>
                             <td>
                                 <button type="button" class="btn btn-success btn-sm agregar-producto" data-id="${producto.id_producto}">
                                     Agregar
@@ -351,6 +364,104 @@
         }
     });
 
+    document.addEventListener('DOMContentLoaded', function () {
+        const modalBuscarEl = document.getElementById('buscarProductoModal');
+        const inputBuscar = document.getElementById('buscarProductoInput');
+
+        if (modalBuscarEl && inputBuscar) {
+            modalBuscarEl.addEventListener('shown.bs.modal', function () {
+                inputBuscar.value = '';
+                document.getElementById('resultadosProductos').innerHTML = '';
+                inputBuscar.focus();
+            });
+
+            inputBuscar.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const codigoEscaneado = this.value.trim();
+                    if (!codigoEscaneado) return;
+
+                    buscarYAgregarPorCodigo(codigoEscaneado);
+                }
+            });
+        }
+    });
+
+    function buscarYAgregarPorCodigo(codigo) {
+        fetch(`/buscar-productos?q=${encodeURIComponent(codigo)}`)
+            .then(response => response.json())
+            .then(data => {
+                if (!Array.isArray(data) || data.length === 0) return;
+
+                const exacto = data.find(p => String(p.codigo_barra || '').trim() === codigo);
+                const producto = exacto || (data.length === 1 ? data[0] : null);
+
+                if (!producto) return;
+
+                agregarProductoDirectoAVenta(producto);
+
+                const inputBuscar = document.getElementById('buscarProductoInput');
+                if (inputBuscar) {
+                    inputBuscar.value = '';
+                    inputBuscar.focus();
+                }
+            })
+            .catch(error => console.error('Error al buscar por código de barras:', error));
+    }
+
+    function agregarProductoDirectoAVenta(producto) {
+        const id_producto = producto.id_producto;
+        if (!id_producto) return;
+
+        const codigo_barra = producto.codigo_barra || '-';
+        const nombre = producto.nombre;
+        const ubicaciones = formatearUbicacionVenta(producto);
+        const precio = parseFloat(producto.precio_venta) || 0;
+        const stock = parseInt(producto.stock, 10) || 0;
+
+        if (isNaN(stock) || stock <= 0) {
+            alert(`No se puede vender "${nombre}" porque no tiene stock disponible (stock: ${isNaN(stock) ? 0 : stock}).`);
+            return;
+        }
+
+        const rowId = `normal-${id_producto}`;
+        const filaExistente = document.querySelector(`tr[data-row-id="${rowId}"]`);
+
+        if (filaExistente) {
+            const inputCant = filaExistente.querySelector('.cantidad');
+            const nuevaCant = parseInt(inputCant.value, 10) + 1;
+            if (nuevaCant > stock) {
+                alert(`Solo hay ${stock} unidades disponibles de "${nombre}".`);
+                return;
+            }
+            inputCant.value = nuevaCant;
+            actualizarTotal(inputCant);
+        } else {
+            itemIndex++;
+            const tablaVentas = document.getElementById('tablaVentas');
+            const nuevaFila = document.createElement('tr');
+            nuevaFila.setAttribute('data-row-id', rowId);
+
+            nuevaFila.innerHTML = `
+                <td>${codigo_barra}</td>
+                <td>${nombre}</td>
+                <td>${ubicaciones}</td>
+                <td>
+                    <input type="number" name="productos[${itemIndex}][cantidad]" value="1" min="1" max="${stock}" class="form-control cantidad" data-precio="${precio}" data-stock="${stock}" oninput="actualizarTotal(this)">
+                    <input type="hidden" name="productos[${itemIndex}][id_producto]" value="${id_producto}">
+                    <input type="hidden" name="productos[${itemIndex}][precio]" value="${precio}">
+                </td>
+                <td>$${precio.toFixed(2)}</td>
+                <td class="precio-total">$${precio.toFixed(2)}</td>
+                <td class="text-center">
+                    <button type="button" class="btn btn-danger btn-sm px-2 py-1" onclick="quitarProductoDelCarrito(this)">×</button>
+                </td>`;
+            tablaVentas.appendChild(nuevaFila);
+        }
+
+        calcularTotalVenta();
+    }
+
     document.addEventListener('click', function (e) {
         if (e.target.classList.contains('agregar-producto')) {
             const fila = e.target.closest('tr');
@@ -360,15 +471,23 @@
             const codigo_barra = fila.cells[0].textContent.trim();
             const nombre = fila.cells[1].textContent.trim();
             const precio = parseFloat(fila.cells[2].textContent.replace('$', '').trim());
-            const stock = parseInt(fila.cells[3].textContent.trim());
+            const stock = parseInt(fila.cells[3].textContent.trim(), 10);
+            if (isNaN(stock) || stock <= 0) {
+                alert(`No se puede vender "${nombre}" porque no tiene stock disponible (stock: ${isNaN(stock) ? 0 : stock}).`);
+                return;
+            }
+            const ubicaciones = fila.cells[4].textContent.trim();
 
-            // Identificador exclusivo para productos vendidos a precio lista
             const rowId = `normal-${id_producto}`;
             const filaExistente = document.querySelector(`tr[data-row-id="${rowId}"]`);
 
             if (filaExistente) {
                 const inputCant = filaExistente.querySelector('.cantidad');
-                let nuevaCant = parseInt(inputCant.value) + 1;
+                const nuevaCant = parseInt(inputCant.value, 10) + 1;
+                if (nuevaCant > stock) {
+                    alert(`Solo hay ${stock} unidades disponibles de "${nombre}".`);
+                    return;
+                }
                 inputCant.value = nuevaCant;
                 actualizarTotal(inputCant);
             } else {
@@ -380,8 +499,9 @@
                 nuevaFila.innerHTML = `
                     <td>${codigo_barra}</td>
                     <td>${nombre}</td>
+                    <td>${ubicaciones}</td>
                     <td>
-                        <input type="number" name="productos[${itemIndex}][cantidad]" value="1" min="1" class="form-control cantidad" data-precio="${precio}" data-stock="${stock}" oninput="actualizarTotal(this)">
+                        <input type="number" name="productos[${itemIndex}][cantidad]" value="1" min="1" max="${stock}" class="form-control cantidad" data-precio="${precio}" data-stock="${stock}" oninput="actualizarTotal(this)">
                         <input type="hidden" name="productos[${itemIndex}][id_producto]" value="${id_producto}">
                         <input type="hidden" name="productos[${itemIndex}][precio]" value="${precio}">
                     </td>
@@ -415,7 +535,7 @@
         });
     }
 
-    let promoIndex = 0; // Índice único para el array promociones[]
+    let promoIndex = 0;
 
     function agregarPromocionAVenta(promo) {
         if (!promo || !promo.id_promocion) return;
@@ -425,9 +545,8 @@
         const precioCombo = parseFloat(promo.precio) || 0;
 
         if (filaExistente) {
-            // Si ya está la promo en la tabla, aumentamos su multiplicador
             const inputCant = filaExistente.querySelector('.cantidad');
-            inputCant.value = parseInt(inputCant.value) + 1;
+            inputCant.value = parseInt(inputCant.value, 10) + 1;
             actualizarTotal(inputCant);
         } else {
             promoIndex++;
@@ -440,6 +559,7 @@
                 <td>
                     <strong>Promo:</strong> ${promo.nombre}
                 </td>
+                <td>-</td>
                 <td>
                     <input type="number" name="promociones[${promoIndex}][cantidad]" value="1" min="1" class="form-control cantidad" data-precio="${precioCombo.toFixed(2)}" oninput="actualizarTotal(this)">
                     <input type="hidden" name="promociones[${promoIndex}][id_promocion]" value="${promo.id_promocion}">
@@ -456,7 +576,6 @@
 
         calcularTotalVenta();
 
-        // Cerrar modal
         const modalElement = document.getElementById('buscarPromocionModal');
         const modalInstance = bootstrap.Modal.getInstance(modalElement);
         if (modalInstance) {
@@ -476,7 +595,28 @@
     }
 
     function actualizarTotal(input) {
-        const cantidad = parseInt(input.value, 10) || 0;
+        let cantidad = parseInt(input.value, 10);
+        if (isNaN(cantidad) || cantidad < 1) {
+            cantidad = 1;
+            input.value = 1;
+        }
+
+        const stockAttr = input.getAttribute('data-stock');
+        if (stockAttr !== null) {
+            const stockMax = parseInt(stockAttr, 10) || 0;
+            if (stockMax <= 0) {
+                alert('Este producto no tiene stock disponible.');
+                input.closest('tr').remove();
+                calcularTotalVenta();
+                return;
+            }
+            if (cantidad > stockMax) {
+                alert(`La cantidad supera el stock disponible (${stockMax}).`);
+                cantidad = stockMax;
+                input.value = stockMax;
+            }
+        }
+
         const precioUnitario = parseFloat(input.getAttribute('data-precio')) || 0;
         const precioTotal = cantidad * precioUnitario;
 
@@ -568,6 +708,23 @@
             return;
         }
 
+        let stockInvalido = false;
+        tablaVentas.querySelectorAll('input.cantidad[data-stock]').forEach(input => {
+            const stockDisp = parseInt(input.getAttribute('data-stock'), 10) || 0;
+            const cantSolicitada = parseInt(input.value, 10) || 0;
+            const nombreProd = input.closest('tr')?.cells[1]?.textContent.trim() || 'Producto';
+
+            if (stockDisp <= 0 || cantSolicitada > stockDisp) {
+                stockInvalido = true;
+                alert(`No se puede vender "${nombreProd}" (stock disponible: ${stockDisp}, cantidad: ${cantSolicitada}).`);
+            }
+        });
+
+        if (stockInvalido) {
+            e.preventDefault();
+            return;
+        }
+
         let subtotalProductos = 0;
         document.querySelectorAll('.precio-total').forEach(celda => {
             const precio = parseFloat(celda.textContent.replace('$', '').trim()) || 0;
@@ -656,7 +813,6 @@
 @if(session('cargar_presupuesto') || session('cargar_promociones_presupuesto'))
     <script>
         document.addEventListener('DOMContentLoaded', function() {
-            // 1. Cargar datos del cliente y descuento
             const descuentoPresupuesto = {{ session('descuento_presupuesto') ?? 0 }};
             const nombrePresupuesto = "{{ session('nombre_cliente') ?? '' }}";
             const telefonoPresupuesto = "{{ session('telefono_cliente') ?? '' }}";
@@ -674,19 +830,16 @@
             const inputDescuento = document.getElementById('descuento');
             if (inputDescuento) inputDescuento.value = descuentoPresupuesto;
 
-            // 2. Cargar Promociones en un solo renglón
             @if(session('cargar_promociones_presupuesto'))
                 const promocionesPresupuesto = @json(session('cargar_promociones_presupuesto'));
 
                 promocionesPresupuesto.forEach(promo => {
-                    // Agrega el renglón de la promoción usando la función existente
                     agregarPromocionAVenta({
                         id_promocion: promo.id_promocion,
                         nombre: promo.nombre,
                         precio: parseFloat(promo.precio)
                     });
 
-                    // Si la cantidad en el presupuesto era mayor a 1, actualizamos el input
                     if (promo.cantidad && promo.cantidad > 1) {
                         const rowId = `promo-row-${promo.id_promocion}`;
                         const fila = document.querySelector(`tr[data-row-id="${rowId}"]`);
@@ -701,7 +854,6 @@
                 });
             @endif
 
-            // 3. Cargar Productos Individuales
             @if(session('cargar_presupuesto'))
                 const productosPresupuesto = @json(session('cargar_presupuesto'));
                 const tablaVentas = document.getElementById('tablaVentas');
@@ -709,6 +861,7 @@
                 productosPresupuesto.forEach(prod => {
                     itemIndex++;
                     const codigo = prod.codigo_barra || prod.codigo || '-';
+                    const ubicacion = formatearUbicacionVenta(prod);
                     const precio = parseFloat(prod.precio) || 0;
                     const cantidad = parseInt(prod.cantidad) || 1;
                     const stock = parseInt(prod.stock) || 0;
@@ -721,8 +874,9 @@
                     nuevaFila.innerHTML = `
                         <td>${codigo}</td>
                         <td>${prod.nombre}</td>
+                        <td>${ubicacion}</td>
                         <td>
-                            <input type="number" name="productos[${itemIndex}][cantidad]" value="${cantidad}" min="1" class="form-control cantidad" data-precio="${precio}" data-stock="${stock}" oninput="actualizarTotal(this)">
+                            <input type="number" name="productos[${itemIndex}][cantidad]" value="${cantidad}" min="1" max="${stock}" class="form-control cantidad" data-precio="${precio}" data-stock="${stock}" oninput="actualizarTotal(this)">
                             <input type="hidden" name="productos[${itemIndex}][id_producto]" value="${prod.id_producto}">
                             <input type="hidden" name="productos[${itemIndex}][precio]" value="${precio}">
                         </td>
@@ -736,7 +890,6 @@
                 });
             @endif
 
-            // 4. Recalcular el total final
             if (typeof calcularTotalVenta === 'function') {
                 calcularTotalVenta();
             }

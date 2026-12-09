@@ -231,7 +231,12 @@
                         <table class="table table-dark table-striped">
                             <thead>
                                 <tr>
-                                    <th>Seleccionar</th>
+                                    <th>
+                                        <div class="d-flex align-items-center gap-1">
+                                            <input type="checkbox" class="form-check-input" id="seleccionarTodosAnular" title="Seleccionar todos">
+                                            <span>Seleccionar</span>
+                                        </div>
+                                    </th>
                                     <th>Producto</th>
                                     <th>Vendidos</th>
                                     <th>Cantidad a anular</th>
@@ -450,6 +455,47 @@
                             });
                         });
 
+
+                        const checkTodos = document.getElementById('seleccionarTodosAnular');
+                        if (checkTodos) {
+                            checkTodos.checked = false;
+                            checkTodos.indeterminate = false;
+
+                            checkTodos.onchange = function () {
+                                const marcar = this.checked;
+                                tbody.querySelectorAll('.producto-seleccionado').forEach(chk => {
+                                    if (chk.checked !== marcar) {
+                                        chk.checked = marcar;
+                                        const fila = chk.closest('tr');
+                                        const cantInput = fila.querySelector('.cantidad-anular');
+                                        const hiddenId = fila.querySelector('input[type="hidden"]');
+
+                                        if (marcar) {
+                                            cantInput.disabled = false;
+                                            hiddenId.disabled = false;
+                                            cantInput.value = cantInput.max;
+                                        } else {
+                                            cantInput.disabled = true;
+                                            hiddenId.disabled = true;
+                                            cantInput.value = 0;
+                                        }
+                                    }
+                                });
+                            };
+                        }
+
+                        // Actualizar estado visual de "Seleccionar todos" si se tildan/destildan filas sueltas
+                        tbody.querySelectorAll('.producto-seleccionado').forEach(chk => {
+                            chk.addEventListener('change', function () {
+                                if (!checkTodos) return;
+                                const todos = tbody.querySelectorAll('.producto-seleccionado');
+                                const marcados = tbody.querySelectorAll('.producto-seleccionado:checked');
+                                checkTodos.checked = todos.length > 0 && marcados.length === todos.length;
+                                checkTodos.indeterminate = marcados.length > 0 && marcados.length < todos.length;
+                            });
+                        });
+
+                        
                         if (!tbody.children.length) {
                             tbody.innerHTML = `
                                 <tr>

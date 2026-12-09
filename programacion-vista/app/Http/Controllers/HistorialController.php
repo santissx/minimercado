@@ -290,7 +290,7 @@ class HistorialController extends Controller
 
         $local = [
             'nombre'    => 'SOLUCIONES ELÉCTRICAS',
-            'telefono'  => '3705033180',
+            'telefono'  => '3704292004',
             'direccion' => 'AV. Cabral 586 - Formosa Capital',
             'facebook'  => 'Soluciones Eléctricas Fsa',
             'instagram' => '@solucioneselectricasfsa',

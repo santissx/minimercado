@@ -41,18 +41,24 @@ class VentaController extends Controller
     public function buscarProductos(Request $request)
     {
         $queryStr = $request->get('q');
-    
-        $consulta = DB::table('productos')->where('estado', 'activo');
+
+        $consulta = DB::table('productos')
+            ->leftJoin('estanterias', 'productos.id_estanteria', '=', 'estanterias.id_estanteria')
+            ->select(
+                'productos.*',
+                'estanterias.identificador as estanteria_identificador',
+                'estanterias.pasillo as estanteria_pasillo'
+            )
+            ->where('productos.estado', 'activo');
 
         if (!empty($queryStr)) {
-            
             $palabras = array_filter(explode(' ', $queryStr));
 
             $consulta->where(function ($q) use ($palabras) {
                 foreach ($palabras as $palabra) {
                     $q->where(function ($subQ) use ($palabra) {
-                        $subQ->where('nombre', 'LIKE', '%' . $palabra . '%')
-                            ->orWhere('codigo_barra', 'LIKE', '%' . $palabra . '%');
+                        $subQ->where('productos.nombre', 'LIKE', '%' . $palabra . '%')
+                            ->orWhere('productos.codigo_barra', 'LIKE', '%' . $palabra . '%');
                     });
                 }
             });
@@ -79,7 +85,7 @@ public function guardar(Request $request)
             'id_cliente' => 'required_if:metodo_pago,3|exists:clientes_corrientes,id_cliente',
             'cliente_nombre' => 'nullable|string|max:255',
             'cliente_telefono' => 'nullable|string|max:50',
-            'observaciones' => 'nullable|string|max:1000',
+            'observaciones' => 'nullable|string|max:3000',
         ]);
 
         // Validar que se haya enviado al menos un producto o una promoción
@@ -135,6 +141,28 @@ public function guardar(Request $request)
                 }
             }
 
+            // Validar stock disponible (stock > 0 y suficiente para productos sueltos + promos)
+            foreach ($cantidadesTotales as $idProd => $cantidadRequerida) {
+                $productoDB = DB::table('productos')
+                    ->where('id_producto', $idProd)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$productoDB) {
+                    DB::rollBack();
+                    return redirect()->back()->with('error', "El producto con ID {$idProd} no existe.");
+                }
+
+                if ($productoDB->stock <= 0) {
+                    DB::rollBack();
+                    return redirect()->back()->with('error', "No se puede vender \"{$productoDB->nombre}\" porque su stock es {$productoDB->stock}.");
+                }
+
+                if ($cantidadRequerida > $productoDB->stock) {
+                    DB::rollBack();
+                    return redirect()->back()->with('error', "Stock insuficiente para \"{$productoDB->nombre}\": se requieren {$cantidadRequerida} y hay {$productoDB->stock} disponibles.");
+                }
+            }
             // 3. Calcular el subtotal / monto total de la venta
             $montoTotal = 0;
             if (!empty($request->productos)) {

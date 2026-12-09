@@ -234,7 +234,7 @@
         </div>
 
         <div class="avisos">
-            <p>* Precios sujetos a cambios sin previo aviso.</p>
+            <p>* Precios sujetos a modificación según actualizaciones del valor al momento de la venta.</p>
             <p>* Consultar stock al momento de realizar el pedido.</p>
         </div>
 
